@@ -4,6 +4,9 @@
   "API_URL": "https://localhost:7299/api",
   "IMAGE_API_URL": "https://localhost:7299/",
   "UI_URL": "http://localhost:4200",
+  "CI": false,
+  "TEST_EMAIL": "superadmin@gmail.com",
+  "TEST_PASSWORD": "SuperAdmin@123",
   "menus": [
     {
       "name": "Dashboard",
@@ -31,6 +34,12 @@
           "UIrouterlink": "/user-mangement/manage-role",
           "routerlink": "/user-mangement/manage-role",
           "svgicon": "<svg xmlns='http://www.w3.org/2000/svg' fill='none' class='w-5 h-5' stroke='currentColor' viewBox='0 0 24 24' stroke-width='2'> <path d='M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6z'/> </svg>"
+        },
+        {
+          "name": "Role Wise Permission",
+          "UIrouterlink": "/user-mangement/role-wise-permission",
+          "routerlink": "/user-mangement/role-wise-permission",
+          "svgicon": "<svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='currentColor' stroke-width='2' class='w-5 h-5'><path stroke-linecap='round' stroke-linejoin='round' d='M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6z'/></svg>"
         }
       ]
     },

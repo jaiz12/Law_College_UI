@@ -48,6 +48,12 @@ export const routes: Routes = [
         import('./cms/pages/usermanagement/role-manager/role-manager.component')
           .then(m => m.RoleManagerComponent)
       },
+      {
+        path: 'user-mangement/role-wise-permission',
+        loadComponent: () =>
+          import('./cms/pages/usermanagement/role-wise-permission/role-wise-permission.component')
+            .then(m => m.RoleWisePermissionComponent)
+      },
 
       //banner
       {
