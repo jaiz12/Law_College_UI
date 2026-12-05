@@ -4,6 +4,7 @@ import { LoginComponent } from './cms/pages/login/login.component';
 import { authGuard } from './services/auth.guard';
 import { ResetPasswordComponent } from './cms/pages/reset-password/reset-password.component';
 import { ForgotPasswordComponent } from './cms/pages/forgot-password/forgot-password.component';
+import { permissionGuard } from './services/permission.guard';
 
 export const routes: Routes = [
   {
@@ -22,6 +23,7 @@ export const routes: Routes = [
     path: '',
     component: LayoutComponent,
     canActivate: [authGuard],
+    canActivateChild: [permissionGuard],
     children: [
       {
         path: 'under-construction',

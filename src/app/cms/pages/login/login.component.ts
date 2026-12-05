@@ -94,6 +94,7 @@ export class LoginComponent implements OnInit {
     this.apiService.login(request).subscribe({
 
       next: (response) => {
+        console.log(response)
         if (isPlatformBrowser(this.platformId)) {
           localStorage.setItem('token', response.token);
 

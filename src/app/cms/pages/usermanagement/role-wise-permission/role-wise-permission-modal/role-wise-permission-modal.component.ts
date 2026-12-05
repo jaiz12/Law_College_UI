@@ -1,32 +1,57 @@
 
-import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnInit, Output, computed, signal } from '@angular/core';
+import { CommonModule, isPlatformBrowser } from '@angular/common';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  OnInit,
+  Output,
+  PLATFORM_ID,
+  computed,
+  inject,
+  signal
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { ToastrService } from 'ngx-toastr';
+
 import { CmsApiService } from '../../../../../services/cms-api-service.service';
 import { ConfigService } from '../../../../../services/config.service';
-
-
-interface Role {
-  id: string;
-  name: string;
-}
 
 interface MenuPermission {
   moduleName: string;
   route: string;
-  canView: boolean;
-  canCreate: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
+  isMainMenu: boolean;
+  isSelected: boolean;
+  parentModuleName: string | null;
+  parentRoute: string | null;
   children: MenuPermission[];
+}
+
+interface RolePermissionResponse {
+  moduleName: string;
+  route: string;
+  parentModuleName: string | null;
+  parentRoute: string | null;
+  isMainMenu: boolean;
+  isSelected: boolean;
+}
+
+interface RolePermissionApiResponse {
+  id?: number;
+  roleId?: string;
+  RoleId?: string;
+  permissions?: string | RolePermissionResponse[];
+  Permissions?: string | RolePermissionResponse[];
 }
 
 @Component({
   selector: 'app-role-wise-permission-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [
+    CommonModule,
+    FormsModule
+  ],
   templateUrl: './role-wise-permission-modal.component.html'
 })
 export class RoleWisePermissionModalComponent implements OnInit {
@@ -37,8 +62,7 @@ export class RoleWisePermissionModalComponent implements OnInit {
   @Output() closed = new EventEmitter<void>();
   @Output() saved = new EventEmitter<void>();
 
-  roles = signal<Role[]>([]);
-  selectedRoleId = signal<string>('');
+  selectedRoleId = signal('');
 
   modules = signal<MenuPermission[]>([]);
   search = signal('');
@@ -48,7 +72,22 @@ export class RoleWisePermissionModalComponent implements OnInit {
 
   expandedModules = signal<string[]>([]);
 
+  loggedInId = signal('');
+
+  private platformId = inject(PLATFORM_ID);
+
+  constructor(
+    private api: CmsApiService,
+    private configService: ConfigService,
+    private toastr: ToastrService
+  ) { }
+
+  // --------------------------------------------------
+  // Filter menus and submenus
+  // --------------------------------------------------
+
   filteredModules = computed(() => {
+
     const term = this.search().trim().toLowerCase();
 
     if (!term) {
@@ -57,6 +96,7 @@ export class RoleWisePermissionModalComponent implements OnInit {
 
     return this.modules()
       .map(menu => {
+
         const parentMatches =
           menu.moduleName.toLowerCase().includes(term) ||
           menu.route.toLowerCase().includes(term);
@@ -68,316 +108,541 @@ export class RoleWisePermissionModalComponent implements OnInit {
 
         return {
           ...menu,
-          children: parentMatches ? menu.children : matchingChildren
+          children: parentMatches
+            ? menu.children
+            : matchingChildren
         };
+
       })
       .filter(menu =>
         menu.moduleName.toLowerCase().includes(term) ||
         menu.route.toLowerCase().includes(term) ||
         menu.children.length > 0
       );
+
   });
 
-  constructor(
-    private api: CmsApiService,
-    private configService: ConfigService,
-    private toastr: ToastrService
-  ) { }
+  // --------------------------------------------------
+  // Component initialization
+  // --------------------------------------------------
 
   ngOnInit(): void {
+
+    if (isPlatformBrowser(this.platformId)) {
+
+      const userString = localStorage.getItem('user');
+
+      if (userString) {
+        try {
+          const currentUser = JSON.parse(userString);
+          this.loggedInId.set(currentUser?.id ?? '');
+        }
+        catch (error) {
+          console.error('Unable to parse logged-in user:', error);
+        }
+      }
+
+    }
+
     this.selectedRoleId.set(this.roleId);
 
+    // Load configuration first
     this.loadMenuConfiguration();
 
+    // Then load saved permissions
     if (this.roleId) {
       this.getRolePermissions(this.roleId);
     }
+
   }
 
-
+  // --------------------------------------------------
   // Load menus from config.json
+  // --------------------------------------------------
+
   loadMenuConfiguration(): void {
+
     const config: any = this.configService.get('menus');
 
     const menuList = Array.isArray(config)
       ? config
       : config?.menus ?? [];
 
-    const mappedMenus: MenuPermission[] = menuList.map((menu: any) => ({
-      moduleName: String(
-        menu.name ?? menu.menuName ?? menu.MenuName ?? ''
-      ),
-      route: String(
-        menu.routerlink ?? menu.UIrouterlink ?? menu.Routerlink ?? ''
-      ),
-      canView: false,
-      canCreate: false,
-      canEdit: false,
-      canDelete: false,
-      children: (
-        menu.submenus ?? menu.SubMenus ?? []
-      ).map((sub: any) => ({
+    const mappedMenus: MenuPermission[] = menuList.map((menu: any) => {
+
+      const moduleName = String(
+        menu.name ??
+        menu.menuName ??
+        menu.MenuName ??
+        ''
+      );
+
+      const route = String(
+        menu.routerlink ??
+        menu.UIrouterlink ??
+        menu.Routerlink ??
+        menu.route ??
+        menu.Route ??
+        ''
+      );
+
+      const submenus =
+        menu.submenus ??
+        menu.SubMenus ??
+        menu.subMenus ??
+        [];
+
+      const children: MenuPermission[] = submenus.map((sub: any) => ({
+
         moduleName: String(
-          sub.name ?? sub.menuName ?? sub.MenuName ?? ''
+          sub.name ??
+          sub.menuName ??
+          sub.MenuName ??
+          ''
         ),
+
         route: String(
-          sub.routerlink ?? sub.UIrouterlink ?? sub.Routerlink ?? ''
+          sub.routerlink ??
+          sub.UIrouterlink ??
+          sub.Routerlink ??
+          sub.route ??
+          sub.Route ??
+          ''
         ),
-        canView: false,
-        canCreate: false,
-        canEdit: false,
-        canDelete: false,
+
+        isMainMenu: false,
+        isSelected: false,
+        parentModuleName: moduleName,
+        parentRoute: route,
         children: []
-      }))
-    }));
+
+      }));
+
+      return {
+        moduleName,
+        route,
+        isMainMenu: true,
+        isSelected: false,
+        parentModuleName: null,
+        parentRoute: null,
+        children
+      };
+
+    });
 
     this.modules.set(mappedMenus);
+
   }
 
-  // Change role
-  onRoleChange(roleId: string): void {
-    this.selectedRoleId.set(roleId);
-    this.expandedModules.set([]);
-    this.resetAllPermissions();
-
-    if (roleId) {
-      this.getRolePermissions(roleId);
-    }
-  }
-
-  // Clear current selections
-  private resetAllPermissions(): void {
-    this.modules.update(menus =>
-      menus.map(menu => ({
-        ...menu,
-        canView: false,
-        canCreate: false,
-        canEdit: false,
-        canDelete: false,
-        children: menu.children.map(child => ({
-          ...child,
-          canView: false,
-          canCreate: false,
-          canEdit: false,
-          canDelete: false
-        }))
-      }))
-    );
-  }
-
+  // --------------------------------------------------
   // Get saved role permissions
+  // --------------------------------------------------
+
+
   getRolePermissions(roleId: string): void {
+
+    // Clear all previous selections before loading
+    this.resetPermissions();
+
     this.isLoading.set(true);
 
     this.api.GetRequest(
-      `RoleManagment/GetRolePermissions?roleId=${encodeURIComponent(roleId)}`
+      `RolePermissionManagement?roleId=${encodeURIComponent(roleId)}`
     )
       .pipe(finalize(() => this.isLoading.set(false)))
       .subscribe({
+
         next: (res: any) => {
-          const permissions = Array.isArray(res)
-            ? res
-            : res?.data ?? res?.result ?? [];
 
-          this.modules.update(menus =>
-            menus.map(menu => {
-              const parentPermission = this.findPermission(
-                permissions,
-                menu.moduleName,
-                menu.route
-              );
+          console.log('API Response:', res.data[0]);
 
-              const children = menu.children.map(child => {
-                const childPermission = this.findPermission(
-                  permissions,
-                  child.moduleName,
-                  child.route
-                );
+          // Get the response object
+          const result = res.data[0];
 
-                return {
-                  ...child,
-                  ...this.mapPermission(childPermission)
-                };
-              });
+          // No saved data: keep all checkboxes unchecked
+          if (!result) {
+            console.log('No saved permissions found.');
+            this.resetPermissions();
+            return;
+          }
 
-              const parentAccess = children.length > 0
-                ? children.every(child => child.canView)
-                : this.mapPermission(parentPermission).canView;
+          // Support both lowercase and uppercase property names
+          const permissionsData =
+            result.permissions ??
+            result.Permissions ??
+            null;
 
-              return {
-                ...menu,
-                ...this.mapPermission(parentPermission),
-                canView: parentAccess,
-                children
-              };
-            })
-          );
+          // No permissions in the response
+          if (!permissionsData) {
+            console.log('No permissions available for this role.');
+            this.resetPermissions();
+            return;
+          }
+
+          try {
+
+            // Convert JSON string into an array
+            const permissions: RolePermissionResponse[] =
+              typeof permissionsData === 'string'
+                ? JSON.parse(permissionsData)
+                : permissionsData;
+
+            if (!Array.isArray(permissions) || permissions.length === 0) {
+              this.resetPermissions();
+              return;
+            }
+
+            console.log('Parsed Permissions:', permissions);
+
+            // Apply saved permissions to the menu configuration
+            this.applySavedPermissions(permissions);
+
+            console.log('Updated Modules:', this.modules());
+
+          }
+          catch (error) {
+
+            console.error('Permission JSON parsing error:', error);
+
+            this.resetPermissions();
+
+            this.toastr.error('Unable to parse saved permissions.');
+
+          }
+
         },
-        error: () => {
+
+        error: (err: any) => {
+
+          console.error('Get Role Permissions Error:', err);
+
+          this.resetPermissions();
+
           this.toastr.error('Unable to load role permissions.');
+
         }
+
       });
+
   }
 
-  private findPermission(
-    permissions: any[],
-    moduleName: string,
-    route: string
-  ): any {
-    return permissions.find((item: any) => {
-      const itemRoute = String(
-        item.route ?? item.Route ?? item.routerlink ?? ''
+
+  // --------------------------------------------------
+  // Apply saved permissions to menus
+  // --------------------------------------------------
+  applySavedPermissions(
+    permissions: RolePermissionResponse[]
+  ): void {
+
+    if (!Array.isArray(permissions)) {
+      this.resetPermissions();
+      return;
+    }
+
+    // Normalize routes to avoid case and trailing slash mismatches
+    const normalizeRoute = (route: unknown): string => {
+
+      const value = String(route ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/\/+$/, '');
+
+      return value || '/';
+
+    };
+
+    // Safely convert saved checkbox values to boolean
+    const toBoolean = (value: any): boolean => {
+
+      return value === true ||
+        value === 1 ||
+        value === '1' ||
+        String(value).toLowerCase() === 'true';
+
+    };
+
+    // Create route-wise permission lookup
+    const savedPermissions = new Map<string, boolean>();
+
+    permissions.forEach((permission: any) => {
+
+      const route = normalizeRoute(
+        permission.route ?? permission.Route
       );
 
-      const itemName = String(
-        item.moduleName ?? item.ModuleName ?? item.name ?? ''
+      const selected = toBoolean(
+        permission.isSelected ?? permission.IsSelected
       );
 
-      if (route && itemRoute) {
-        return route.toLowerCase() === itemRoute.toLowerCase();
+      if (route) {
+        savedPermissions.set(route, selected);
       }
 
-      return moduleName.toLowerCase() === itemName.toLowerCase();
     });
+
+    // Apply saved permissions to config menus
+    this.modules.update(menus => {
+
+      return menus.map(menu => {
+
+        const menuRoute = normalizeRoute(menu.route);
+
+        const mainMenuSelected =
+          savedPermissions.get(menuRoute) ?? false;
+
+        // Apply saved permissions to children
+        const updatedChildren = menu.children.map(child => {
+
+          const childRoute = normalizeRoute(child.route);
+
+          return {
+            ...child,
+
+            isSelected:
+              savedPermissions.get(childRoute) ?? false
+
+          };
+
+        });
+
+        // Parent checkbox is selected only when all children are selected
+        const parentSelected = updatedChildren.length > 0
+          ? updatedChildren.every(child => child.isSelected)
+          : mainMenuSelected;
+
+        console.log(menu, parentSelected, updatedChildren)
+        return {
+
+          ...menu,
+
+          isSelected: parentSelected,
+
+          children: updatedChildren
+
+        };
+
+      });
+
+    });
+
   }
 
-  private mapPermission(item: any): any {
-    return {
-      canView: Boolean(item?.canView ?? item?.CanView ?? false),
-      canCreate: Boolean(item?.canCreate ?? item?.CanCreate ?? false),
-      canEdit: Boolean(item?.canEdit ?? item?.CanEdit ?? false),
-      canDelete: Boolean(item?.canDelete ?? item?.CanDelete ?? false)
-    };
-  }
 
-  // Main menu selection
-  toggleMainMenu(menu: MenuPermission, checked: boolean): void {
+  resetPermissions(): void {
+
     this.modules.update(menus =>
+      menus.map(menu => ({
+
+        ...menu,
+
+        isSelected: false,
+
+        children: menu.children.map(child => ({
+          ...child,
+          isSelected: false
+        }))
+
+      }))
+    );
+
+  }
+
+  // --------------------------------------------------
+  // Main menu checkbox
+  // --------------------------------------------------
+
+  toggleMainMenu(
+    menu: MenuPermission,
+    checked: boolean
+  ): void {
+
+    this.modules.update(menus =>
+
       menus.map(item => {
+
         if (!this.isSameMenu(item, menu)) {
           return item;
         }
 
         return {
           ...item,
-          canView: checked,
-          canCreate: false,
-          canEdit: false,
-          canDelete: false,
+          isSelected: checked,
+
           children: item.children.map(child => ({
             ...child,
-            canView: checked,
-            canCreate: false,
-            canEdit: false,
-            canDelete: false
+            isSelected: checked
           }))
         };
+
       })
+
     );
+
   }
 
-  // Individual submenu selection
+  // --------------------------------------------------
+  // Individual submenu checkbox
+  // --------------------------------------------------
+
   toggleSubMenu(
     menu: MenuPermission,
     child: MenuPermission,
     checked: boolean
   ): void {
+
     this.modules.update(menus =>
+
       menus.map(item => {
+
         if (!this.isSameMenu(item, menu)) {
           return item;
         }
 
         const children = item.children.map(sub =>
+
           this.isSameMenu(sub, child)
-            ? { ...sub, canView: checked }
+            ? {
+              ...sub,
+              isSelected: checked
+            }
             : sub
+
         );
 
         return {
           ...item,
-          children,
-          canView: children.length > 0
-            ? children.every(sub => sub.canView)
-            : item.canView
+
+          isSelected: children.length > 0
+            ? children.every(sub => sub.isSelected)
+            : item.isSelected,
+
+          children
         };
+
       })
+
     );
+
   }
 
-  private isSameMenu(a: MenuPermission, b: MenuPermission): boolean {
+  // --------------------------------------------------
+  // Compare menu entries
+  // --------------------------------------------------
+
+  private isSameMenu(
+    a: MenuPermission,
+    b: MenuPermission
+  ): boolean {
+
     if (a.route && b.route) {
       return a.route.toLowerCase() === b.route.toLowerCase();
     }
 
     return a.moduleName.toLowerCase() === b.moduleName.toLowerCase();
+
   }
+
+  // --------------------------------------------------
+  // Main menu checkbox state
+  // --------------------------------------------------
 
   isMainMenuSelected(menu: MenuPermission): boolean {
-    if (menu.children.length > 0) {
-      return menu.children.every(child => child.canView);
-    }
-
-    return menu.canView;
+    return menu.isSelected;
   }
 
-  // Select all menus
+  // --------------------------------------------------
+  // Select all / Clear all
+  // --------------------------------------------------
+
   selectAllPermissions(checked: boolean): void {
+
     this.modules.update(menus =>
+
       menus.map(menu => ({
+
         ...menu,
-        canView: checked,
-        canCreate: false,
-        canEdit: false,
-        canDelete: false,
+        isSelected: checked,
+
         children: menu.children.map(child => ({
           ...child,
-          canView: checked,
-          canCreate: false,
-          canEdit: false,
-          canDelete: false
+          isSelected: checked
         }))
+
       }))
+
     );
+
   }
 
-  // Expand / collapse
+  // --------------------------------------------------
+  // Expand / Collapse menus
+  // --------------------------------------------------
+
   toggleExpand(menu: MenuPermission): void {
+
     const key = this.getMenuKey(menu);
 
     this.expandedModules.update(items =>
+
       items.includes(key)
         ? items.filter(item => item !== key)
         : [...items, key]
+
     );
+
   }
 
   isExpanded(menu: MenuPermission): boolean {
-    return this.expandedModules().includes(this.getMenuKey(menu));
+
+    return this.expandedModules().includes(
+      this.getMenuKey(menu)
+    );
+
   }
 
   private getMenuKey(menu: MenuPermission): string {
     return menu.route || menu.moduleName;
   }
 
+  // --------------------------------------------------
+  // Selected count / Total count
+  // --------------------------------------------------
+
   getSelectedCount(): number {
+
     return this.modules().reduce((total, menu) => {
-      const parentCount = menu.canView ? 1 : 0;
-      const childCount = menu.children.filter(child => child.canView).length;
+
+      const parentCount = menu.isSelected ? 1 : 0;
+
+      const childCount = menu.children.filter(
+        child => child.isSelected
+      ).length;
 
       return total + parentCount + childCount;
+
     }, 0);
+
   }
 
   getTotalCount(): number {
+
     return this.modules().reduce(
-      (total, menu) => total + 1 + menu.children.length,
+
+      (total, menu) =>
+        total + 1 + menu.children.length,
+
       0
+
     );
+
   }
 
-  // Save permissions
+  // --------------------------------------------------
+  // Save role permissions
+  // --------------------------------------------------
+
   savePermissions(): void {
+
     const roleId = this.selectedRoleId();
 
     if (!roleId) {
@@ -385,63 +650,125 @@ export class RoleWisePermissionModalComponent implements OnInit {
       return;
     }
 
-    const permissions: any[] = [];
+    const permissions: RolePermissionResponse[] = [];
 
     this.modules().forEach(menu => {
+
+      // Main menu
       permissions.push({
+
         moduleName: menu.moduleName,
         route: menu.route,
-        canView: menu.canView,
-        canCreate: false,
-        canEdit: false,
-        canDelete: false
+        parentModuleName: null,
+        parentRoute: null,
+        isMainMenu: true,
+
+        isSelected: menu.children.length > 0
+          ? menu.children.every(child => child.isSelected)
+          : menu.isSelected
+
       });
 
+      // Submenus
       menu.children.forEach(child => {
+
         permissions.push({
+
           moduleName: child.moduleName,
           route: child.route,
-          canView: child.canView,
-          canCreate: false,
-          canEdit: false,
-          canDelete: false
+          parentModuleName: menu.moduleName,
+          parentRoute: menu.route,
+          isMainMenu: false,
+          isSelected: child.isSelected
+
         });
+
       });
+
     });
 
-    const model = {
+    const payload = {
+
       roleId,
-      permissions
+      permissions,
+
+      createdBy: this.loggedInId(),
+      updatedBy: this.loggedInId()
+
     };
 
     this.isSaving.set(true);
 
     this.api.PostRequest(
-      'RoleManagment/SaveRolePermissions',
-      model
+      'RolePermissionManagement',
+      payload
     )
-      .pipe(finalize(() => this.isSaving.set(false)))
+      .pipe(
+        finalize(() => this.isSaving.set(false))
+      )
       .subscribe({
+
         next: (res: any) => {
-          if (res?.messageType === 'success') {
+
+          console.log('Save Role Permissions Response:', res);
+
+          // Supports DataResponse and returnvalue response formats
+          const isSuccess =
+            res?.isSucceeded === true ||
+            res?.IsSucceeded === true ||
+            res?.returnvalue === 1 ||
+            res?.ReturnValue === 1;
+
+          if (isSuccess) {
+
             this.toastr.success(
-              res.messageDescription ?? 'Permissions saved successfully.'
+              res?.message ??
+              res?.Message ??
+              'Permissions saved successfully.'
             );
 
             this.saved.emit();
-          } else {
-            this.toastr.error(
-              res?.messageDescription ?? 'Unable to save permissions.'
-            );
+
           }
+          else {
+
+            this.toastr.error(
+              res?.message ??
+              res?.Message ??
+              'Unable to save permissions.'
+            );
+
+          }
+
         },
-        error: () => {
-          this.toastr.error('Something went wrong while saving permissions.');
+
+        error: (err: any) => {
+
+          console.error('Save Role Permissions Error:', err);
+
+          this.toastr.error(
+            err?.error?.message ??
+            'Something went wrong while saving permissions.'
+          );
+
         }
+
       });
+
   }
 
+  // --------------------------------------------------
+  // Close modal
+  // --------------------------------------------------
+
   closeModal(): void {
+
+    if (this.isSaving()) {
+      return;
+    }
+
     this.closed.emit();
+
   }
+
 }

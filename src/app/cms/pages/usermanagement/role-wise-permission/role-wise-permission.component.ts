@@ -31,8 +31,8 @@ export class RoleWisePermissionComponent implements OnInit {
   isLoading = signal(false);
 
   showPermissionModal = signal(false);
-  selectedRoleId = signal<string>('');
-  selectedRoleName = signal<string>('');
+  selectedRoleId = signal('');
+  selectedRoleName = signal('');
 
   filteredRoles = computed(() => {
     const term = this.search().trim().toLowerCase();
@@ -55,6 +55,7 @@ export class RoleWisePermissionComponent implements OnInit {
     this.loadRoles();
   }
 
+  // Load roles
   loadRoles(): void {
     this.isLoading.set(true);
 
@@ -68,9 +69,20 @@ export class RoleWisePermissionComponent implements OnInit {
 
           this.roles.set(
             list.map((item: any) => ({
-              id: String(item.id ?? item.Id),
-              name: item.name ?? item.roleName ?? item.RoleName ?? ''
-            }))
+              id: String(
+                item.id ??
+                item.Id ??
+                item.roleId ??
+                item.RoleId ??
+                ''
+              ),
+              name: String(
+                item.name ??
+                item.roleName ??
+                item.RoleName ??
+                ''
+              )
+            })).filter((role: Role) => role.id && role.name)
           );
         },
         error: () => {
@@ -79,20 +91,22 @@ export class RoleWisePermissionComponent implements OnInit {
       });
   }
 
+  // Open permission modal for selected role
   openPermissionModal(role: Role): void {
     this.selectedRoleId.set(role.id);
     this.selectedRoleName.set(role.name);
     this.showPermissionModal.set(true);
   }
 
+  // Close permission modal
   closePermissionModal(): void {
     this.showPermissionModal.set(false);
     this.selectedRoleId.set('');
     this.selectedRoleName.set('');
   }
 
+  // Called after permissions are saved successfully
   onPermissionSaved(): void {
     this.closePermissionModal();
-    this.toastr.success('Role permissions updated successfully.');
   }
 }
